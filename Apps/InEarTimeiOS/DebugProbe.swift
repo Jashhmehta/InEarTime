@@ -42,6 +42,10 @@ final class DebugProbe: NSObject {
     private(set) var currentOutputs: [String] = []
     private(set) var airPodsRoutePresent = false
     private(set) var authorization = "not requested"
+    /// True only when this phone can actually see the AirPods. Without this the
+    /// probe silently records nothing and the run looks successful.
+    var isReadyToTest: Bool { airPodsRoutePresent && motionIsConnected }
+    private(set) var secondsSinceMotion: Int?
 
     private let motion = CMHeadphoneMotionManager()
     private var started = false
@@ -57,7 +61,7 @@ final class DebugProbe: NSObject {
 
         configureAudioSession()
         observeRouteChanges()
-        readRoute(reason: "initial")
+        readRoute(reason: "initial", force: true)
         startMotion()
     }
 
@@ -95,14 +99,21 @@ final class DebugProbe: NSObject {
         }
     }
 
-    private func readRoute(reason: String) {
+    /// `force` logs even when nothing changed. Route-change notifications gave
+    /// us nothing at all on the first run, so the ticker also polls this as a
+    /// safety net; polling must only log real changes or it would flood.
+    private func readRoute(reason: String, force: Bool = false) {
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-        currentOutputs = outputs.map { "\($0.portName) [\($0.portType.rawValue)]" }
+        let described = outputs.map { "\($0.portName) [\($0.portType.rawValue)]" }
         let wasPresent = airPodsRoutePresent
+        let changed = described != currentOutputs
+
+        currentOutputs = described
         airPodsRoutePresent = outputs.contains { Self.looksLikeAirPods($0) }
 
-        let list = currentOutputs.isEmpty ? "none" : currentOutputs.joined(separator: ", ")
-        log(.route, "route change (\(reason)) -> \(list), airpods route: \(airPodsRoutePresent)")
+        guard changed || force else { return }
+        let list = described.isEmpty ? "none" : described.joined(separator: ", ")
+        log(.route, "route (\(reason)) -> \(list), airpods route: \(airPodsRoutePresent)")
         if wasPresent != airPodsRoutePresent {
             log(.note, airPodsRoutePresent ? "AirPods route APPEARED" : "AirPods route DISAPPEARED")
         }
@@ -149,11 +160,33 @@ final class DebugProbe: NSObject {
     /// the stream has stopped. There is no "stopped" callback, so this gap is
     /// the only way to notice.
     func checkForMotionGap(now: Date = .now) {
+        // Permission can be granted while the screen is open, so re-read it
+        // instead of trusting the value from launch.
+        let fresh = Self.describe(CMHeadphoneMotionManager.authorizationStatus())
+        if fresh != authorization {
+            log(.motion, "authorization changed: \(authorization) -> \(fresh)")
+            authorization = fresh
+            // Updates started before permission existed never deliver; restart.
+            if fresh == "authorized" { restartMotion() }
+        }
+
+        readRoute(reason: "poll")
+
+        if let last = lastMotionUpdate {
+            secondsSinceMotion = Int(now.timeIntervalSince(last))
+        }
+
         guard motionIsStreaming, let last = lastMotionUpdate else { return }
         if now.timeIntervalSince(last) > 1.0 {
             motionIsStreaming = false
             log(.motion, "motion updates STOPPED (no data for >1s), total received \(motionUpdateCount)")
         }
+    }
+
+    private func restartMotion() {
+        motion.stopDeviceMotionUpdates()
+        log(.motion, "restarting motion updates now that permission exists")
+        startMotion()
     }
 
     /// A marker Jash taps so the log says what he was doing at that instant.

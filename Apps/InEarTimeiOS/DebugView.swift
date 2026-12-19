@@ -19,6 +19,7 @@ struct DebugView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if !probe.isReadyToTest { notReadyBanner }
                 readings
                 Divider()
                 markButtons
@@ -51,6 +52,27 @@ struct DebugView: View {
         }
     }
 
+    /// The first run recorded nothing at all and still looked fine, because the
+    /// AirPods were connected to the Mac rather than this phone. This banner
+    /// makes that impossible to miss.
+    private var notReadyBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Not ready to test", systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.bold())
+            if !probe.airPodsRoutePresent {
+                Text("Your AirPods are not connected to this iPhone (output: \(probe.currentOutputs.first ?? "none")). Open Control Centre, press and hold the audio card, and pick your AirPods. Headphone motion only works on the device they are connected to.")
+            } else if probe.authorization != "authorized" {
+                Text("Motion & Fitness permission is \(probe.authorization). Allow it when iOS asks, or in Settings > Privacy & Security > Motion & Fitness > InEarTime.")
+            } else {
+                Text("Waiting for the AirPods motion sensors to connect. Put a bud in your ear.")
+            }
+        }
+        .font(.caption)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.orange.opacity(0.18))
+    }
+
     // MARK: - Live readings
 
     private var readings: some View {
@@ -67,6 +89,7 @@ struct DebugView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Output: \(probe.currentOutputs.isEmpty ? "none" : probe.currentOutputs.joined(separator: ", "))")
                 Text("Motion packets: \(probe.motionUpdateCount)   Permission: \(probe.authorization)")
+                Text(probe.secondsSinceMotion.map { "Last motion packet: \($0)s ago" } ?? "No motion packet yet")
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
