@@ -1,24 +1,13 @@
 import SwiftUI
 import EarCore
 
+/// Phase 4 starts with the debug screen only. The tracker itself is written
+/// once the real behaviour of headphone motion has been confirmed on device.
 @main
 struct InEarTimeiOSApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            DebugView()
         }
-    }
-}
-
-struct ContentView: View {
-    var body: some View {
-        VStack(spacing: 12) {
-            Text("InEarTime")
-                .font(.largeTitle.bold())
-            Text("Skeleton build, EarCore \(EarCore.version)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-        .padding()
     }
 }
