@@ -46,6 +46,11 @@ final class DebugProbe: NSObject {
     /// probe silently records nothing and the run looks successful.
     var isReadyToTest: Bool { airPodsRoutePresent && motionIsConnected }
     private(set) var secondsSinceMotion: Int?
+    /// Packets in the last whole second, so the stream's health is visible
+    /// rather than inferred.
+    private(set) var packetsPerSecond = 0
+    private var packetsThisWindow = 0
+    private var windowStarted = Date.now
 
     private let motion = CMHeadphoneMotionManager()
     private var started = false
@@ -145,6 +150,7 @@ final class DebugProbe: NSObject {
                 }
                 guard data != nil else { return }
                 self.motionUpdateCount += 1
+                self.packetsThisWindow += 1
                 self.lastMotionUpdate = Date()
                 // Updates arrive ~25 times a second, so log only the edges.
                 if !self.motionIsStreaming {
@@ -171,6 +177,17 @@ final class DebugProbe: NSObject {
         }
 
         readRoute(reason: "poll")
+
+        // Every 5 s while data is flowing, record the rate. A different rate
+        // with one bud in than with two would be the clue we need.
+        if now.timeIntervalSince(windowStarted) >= 5 {
+            packetsPerSecond = packetsThisWindow / 5
+            if packetsThisWindow > 0 {
+                log(.motion, "flowing: \(packetsThisWindow) packets in 5s (\(packetsPerSecond)/s), total \(motionUpdateCount)")
+            }
+            packetsThisWindow = 0
+            windowStarted = now
+        }
 
         if let last = lastMotionUpdate {
             secondsSinceMotion = Int(now.timeIntervalSince(last))
@@ -249,7 +266,11 @@ extension DebugProbe: CMHeadphoneMotionManagerDelegate {
     nonisolated func headphoneMotionManagerDidDisconnect(_ manager: CMHeadphoneMotionManager) {
         MainActor.assumeIsolated {
             motionIsConnected = false
-            motionIsStreaming = false
+            // Deliberately does NOT touch motionIsStreaming. It used to, and
+            // then the next buffered packet logged "STARTED streaming" with the
+            // gap detector logging "STOPPED" a second later, so the whole
+            // DISCONNECTED -> STARTED -> STOPPED pattern was our own noise.
+            // Whether data is flowing is decided only by the gap detector.
             log(.motion, "delegate: headphones DISCONNECTED")
         }
     }

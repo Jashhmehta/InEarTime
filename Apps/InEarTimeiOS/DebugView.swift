@@ -5,16 +5,9 @@ import SwiftUI
 /// can be read back against the real actions.
 struct DebugView: View {
     @State private var probe = DebugProbe()
+    @State private var test = GuidedTest()
+    @State private var tock = Date.now
     @State private var ticker: Timer?
-
-    private let marks = ["Both buds in ears",
-                         "Took LEFT bud out",
-                         "Took RIGHT bud out",
-                         "Both buds out, not in case",
-                         "Both in case, lid open",
-                         "Closed the lid",
-                         "Switched audio to the Mac",
-                         "Playing a video"]
 
     var body: some View {
         NavigationStack {
@@ -22,7 +15,7 @@ struct DebugView: View {
                 if !probe.isReadyToTest { notReadyBanner }
                 readings
                 Divider()
-                markButtons
+                guidedPanel
                 Divider()
                 log
             }
@@ -43,7 +36,13 @@ struct DebugView: View {
             probe.start()
             // There is no "motion stopped" callback, so poll for the gap.
             ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-                Task { @MainActor in probe.checkForMotionGap() }
+                Task { @MainActor in
+                    probe.checkForMotionGap()
+                    tock = .now          // drives the dwell countdown
+                }
+            }
+            if let first = test.current {
+                probe.mark("STEP 1 BEGINS: \(first.instruction)")
             }
         }
         .onDisappear {
@@ -113,20 +112,54 @@ struct DebugView: View {
                     in: RoundedRectangle(cornerRadius: 8))
     }
 
-    // MARK: - Marks
+    // MARK: - Guided steps
 
-    private var markButtons: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(marks, id: \.self) { mark in
-                    Button(mark) { probe.mark(mark) }
-                        .font(.caption2)
-                        .buttonStyle(.bordered)
+    /// Replaces the free-form mark buttons. Two earlier runs were tapped faster
+    /// than the actions could physically happen, so the log could not be lined
+    /// up against reality. Each step now has to be held for 15 s.
+    private var guidedPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let step = test.current {
+                Text("Step \(test.index + 1) of \(GuidedTest.steps.count)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(step.instruction)
+                    .font(.subheadline.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(step.watching)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if test.startedCurrentStep == nil {
+                    Button("I've done this") {
+                        test.beginDwell { probe.mark($0) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!probe.isReadyToTest)
+                } else if test.remainingDwell(now: tock) > 0 {
+                    Label("Hold still, \(test.remainingDwell(now: tock))s…",
+                          systemImage: "hourglass")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else {
+                    Button("Next step") {
+                        test.advance { probe.mark($0) }
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
+            } else {
+                Label("All steps finished. Share the log with the share button.",
+                      systemImage: "checkmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.green)
+                Button("Run again") { test.restart { probe.mark($0) } }
+                    .font(.caption)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.accentColor.opacity(0.10))
     }
 
     // MARK: - Log
