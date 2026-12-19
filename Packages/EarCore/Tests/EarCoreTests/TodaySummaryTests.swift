@@ -106,3 +106,23 @@ func durationFormatting() {
     #expect(20527.asClock == "5:42:07")
     #expect(59.asClock == "0:00:59")
 }
+
+@Test("The live server's own empty-day payload decodes")
+func decodesRealServerPayload() throws {
+    // Captured from widget_summary on the live project before any device had
+    // reported, 2026-12-20 IST. Note day_start has no fractional seconds while
+    // server_now does, and there is no devices key shape surprise.
+    let json = """
+    {"devices": [], "day_start": "2026-12-19T18:30:00+00:00",
+     "is_in_ear": false, "server_now": "2026-12-19T19:32:57.29813+00:00",
+     "tracker_live": false, "in_ear_seconds": 0, "is_out_of_case": false,
+     "last_heartbeat": null, "out_of_case_seconds": 0,
+     "estimated_in_ear_seconds": 0, "current_in_ear_started_at": null}
+    """
+    let s = try JSONDecoder().decode(TodaySummary.self, from: Data(json.utf8))
+    #expect(s.inEarSeconds == 0)
+    #expect(s.trackerLive == false)
+    #expect(s.devices.isEmpty)
+    // Midnight IST is 18:30 UTC the day before.
+    #expect(s.dayStart == Date(timeIntervalSince1970: 1_797_705_000))
+}
