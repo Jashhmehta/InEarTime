@@ -1,6 +1,7 @@
 import CoreBluetooth
 import EarCore
 import Foundation
+import OSLog
 
 /// Listens for the AirPods' Bluetooth broadcasts.
 ///
@@ -60,6 +61,7 @@ final class BluetoothScanner: NSObject {
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
         )
         status = .scanning
+        EarLog.bluetooth.info("scanning started")
     }
 }
 
@@ -72,6 +74,7 @@ extension BluetoothScanner: CBCentralManagerDelegate {
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let state = central.state
         MainActor.assumeIsolated {
+            EarLog.bluetooth.info("central state \(state.rawValue, privacy: .public)")
             switch state {
             case .poweredOn:
                 if let central = self.central { beginScan(central) }

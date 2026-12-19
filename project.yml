@@ -46,12 +46,16 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).mac
         PRODUCT_NAME: InEarTime
         INFOPLIST_KEY_LSUIElement: YES
-        # No paid developer account and no App Store, so the Mac app is signed
-        # ad-hoc ("-"): it runs locally without a certificate. Switch to
-        # automatic signing once a Personal Team certificate exists.
+        # Signed with the Personal Team's "Apple Development" certificate
+        # rather than ad-hoc. An ad-hoc signature changes on every build, so
+        # macOS treated each rebuild as a different app and asked for Bluetooth
+        # permission again; a certificate gives a stable identity, so the
+        # permission sticks. Manual style signs from the local keychain with no
+        # provisioning profile, which a Mac app with no special entitlements
+        # does not need.
         CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: "-"
-        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_IDENTITY: "Apple Development"
+        DEVELOPMENT_TEAM: $(DEVELOPMENT_TEAM)
         PROVISIONING_PROFILE_SPECIFIER: ""
         ENABLE_HARDENED_RUNTIME: NO
         COMBINE_HIDPI_IMAGES: YES

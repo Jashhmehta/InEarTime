@@ -1,6 +1,7 @@
 import EarCore
 import Foundation
 import Observation
+import OSLog
 
 /// The Mac app's brain: turns Bluetooth advertisements into debounced state
 /// changes, sends them to Supabase, keeps the 60 s heartbeat going, and holds
@@ -50,6 +51,7 @@ final class TrackerEngine {
         self.queue = OfflineQueue(fileURL: OfflineQueue.defaultFileURL(device: .mac))
         self.isSignedIn = service.isSignedIn
         self.signedInEmail = service.signedInEmail
+        EarLog.auth.info("engine init, session restored from keychain: \(service.isSignedIn, privacy: .public)")
     }
 
     // MARK: - Lifecycle
@@ -82,7 +84,8 @@ final class TrackerEngine {
         authWatcher?.cancel()
         authWatcher = Task { [weak self] in
             guard let self else { return }
-            for await (_, session) in await service.authStateChanges {
+            for await (event, session) in await service.authStateChanges {
+                EarLog.auth.info("auth event \(String(describing: event), privacy: .public), session: \(session != nil, privacy: .public)")
                 self.isSignedIn = session != nil
                 self.signedInEmail = self.service.signedInEmail
                 if session != nil { await self.loadSummary() }
@@ -153,6 +156,7 @@ final class TrackerEngine {
     /// what makes a retry safe: the server ignores an id it already stored.
     private func report(state: EarState, advert: AirPodsAdvertisement?, at: Date) {
         reportedState = state
+        EarLog.tracker.info("committed state \(state.rawValue, privacy: .public), buds in ear \(advert?.budsInEar ?? -1), in case \(advert?.budsInCase ?? -1)")
         let pending = PendingReport(device: .mac,
                                     source: .ble,
                                     state: state,
@@ -165,15 +169,18 @@ final class TrackerEngine {
 
     private func sendOrQueue(_ pending: PendingReport) async {
         guard isSignedIn else {
+            EarLog.network.notice("not signed in, queueing \(pending.state.rawValue, privacy: .public)")
             await queue.enqueue(pending)
             await refreshQueueCount()
             return
         }
         do {
             let fresh = try await service.send(pending)
+            EarLog.network.info("sent \(pending.state.rawValue, privacy: .public), today now \(fresh.inEarSeconds)s in ear")
             apply(fresh)
             await flushQueue()
         } catch {
+            EarLog.network.error("send failed: \(error.localizedDescription, privacy: .public)")
             lastError = Self.readable(error)
             await queue.enqueue(pending)
             await refreshQueueCount()
@@ -184,7 +191,10 @@ final class TrackerEngine {
     /// It carries no event id, so it never creates history, and it is pointless
     /// to queue it: a heartbeat replayed later is a lie about the past.
     private func sendHeartbeat() async {
-        guard isSignedIn else { return }
+        guard isSignedIn else {
+            EarLog.network.debug("heartbeat skipped, not signed in")
+            return
+        }
         lastHeartbeatAt = .now
         do {
             let fresh = try await service.reportState(
@@ -196,9 +206,11 @@ final class TrackerEngine {
                 observedAt: .now,
                 eventID: nil,
                 meta: metadata(for: lastAdvertisement))
+            EarLog.network.info("heartbeat \(self.debouncer.committed?.rawValue ?? "nil", privacy: .public), today \(fresh.inEarSeconds)s in ear, live \(fresh.trackerLive, privacy: .public)")
             apply(fresh)
             await flushQueue()
         } catch {
+            EarLog.network.error("heartbeat failed: \(error.localizedDescription, privacy: .public)")
             lastError = Self.readable(error)
         }
     }
