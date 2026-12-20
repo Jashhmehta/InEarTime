@@ -12,7 +12,10 @@ struct DebugView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if !probe.isReadyToTest { notReadyBanner }
+                // Same reason as the button gate below: once the run is
+                // under way a missing route is often the expected result, so
+                // the warning would cry wolf through steps 4 to 6.
+                if test.index == 0, !probe.isReadyToTest { notReadyBanner }
                 readings
                 Divider()
                 guidedPanel
@@ -136,7 +139,12 @@ struct DebugView: View {
                         test.beginDwell { probe.mark($0) }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!probe.isReadyToTest)
+                    // Only the baseline step needs the AirPods live on the
+                    // phone. Later steps deliberately kill the route (buds in
+                    // the case, lid shut), so gating every step on readiness
+                    // made step 4 impossible to confirm: doing the step
+                    // disabled the button that records it.
+                    .disabled(test.index == 0 && !probe.isReadyToTest)
                 } else if test.remainingDwell(now: tock) > 0 {
                     Label("Hold still, \(test.remainingDwell(now: tock))s…",
                           systemImage: "hourglass")
