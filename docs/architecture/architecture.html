@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>InEarTime — How it works</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+         font-size: 10.5pt; line-height: 1.52; color: #1a1d24; margin: 0; }
+  h1 { font-size: 27pt; margin: 0 0 6px; letter-spacing: -0.8px; color: #0f1b35; }
+  h2 { font-size: 15pt; margin: 30px 0 10px; color: #0f1b35; letter-spacing: -0.3px;
+       border-bottom: 2px solid #1B3A6B; padding-bottom: 5px; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 20px 0 6px; color: #1B3A6B; page-break-after: avoid; }
+  h4 { font-size: 10.5pt; margin: 15px 0 4px; color: #333; page-break-after: avoid; }
+  p { margin: 0 0 9px; }
+  ul, ol { margin: 0 0 10px; padding-left: 19px; }
+  li { margin-bottom: 4px; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 9pt;
+         background: #eef1f6; padding: 1px 4px; border-radius: 3px; color: #16305e; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; font-size: 9.5pt; }
+  th { background: #1B3A6B; color: #fff; text-align: left; padding: 6px 8px; font-weight: 600; }
+  td { border-bottom: 1px solid #dde2ea; padding: 6px 8px; vertical-align: top; }
+  tr:nth-child(even) td { background: #f7f9fc; }
+  .lead { font-size: 12pt; color: #44506a; margin-bottom: 18px; }
+  .note { background: #f2f6fc; border-left: 3px solid #1B3A6B; padding: 9px 12px; margin: 12px 0; }
+  .warn { background: #fff6ed; border-left: 3px solid #c2683a; padding: 9px 12px; margin: 12px 0; }
+  .unver { background: #fdf2f2; border-left: 3px solid #b03b3b; padding: 9px 12px; margin: 12px 0; }
+  svg { max-width: 100%; height: auto; }
+  .fig { margin: 14px 0 18px; page-break-inside: avoid; text-align: center; }
+  .cap { font-size: 8.5pt; color: #6a7489; margin-top: 5px; font-style: italic; }
+  .pb { page-break-before: always; }
+  .cover { border-bottom: 3px solid #1B3A6B; padding-bottom: 14px; margin-bottom: 20px; }
+  .meta { font-size: 9pt; color: #6a7489; }
+  .kv { font-size: 9.5pt; }
+  .kv td:first-child { font-weight: 600; width: 32%; }
+</style></head><body>
+
+<div class="cover">
+<h1>InEarTime</h1>
+<div class="lead">How the whole thing actually works &mdash; architecture, rules, and what happens in real situations</div>
+<div class="meta">Personal AirPods tracking across a MacBook Air and an iPhone, synced through Supabase.<br>
+Written 20 December 2026, describing the system as built and measured on the real hardware.</div>
+</div>
+
+<h2>The short version</h2>
+<p>Two apps watch your AirPods independently and report what they see to a small database in the cloud. Neither app decides anything on its own; the database takes both reports, picks whichever is more trustworthy at that moment, and keeps a running list of "you were wearing them from X to Y". The widget just reads today's total from that list.</p>
+<p>The whole design rests on one idea: <strong>the devices report observations, the server decides the truth.</strong> That is what stops two devices double-counting the same minutes, and what lets either device drop out without breaking the record.</p>
+
+<div class="fig">
+<svg width="660" height="310" viewBox="0 0 660 310" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+<polygon points="0 0, 9 3.5, 0 7" fill="#64708a"/></marker>
+<marker id="ar" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+<polygon points="0 0, 9 3.5, 0 7" fill="#64708a"/></marker></defs>
+<rect x="258" y="8" width="144" height="42" rx="9" fill="#0f1b35"/>
+<text x="330" y="26" font-size="12" fill="#fff" text-anchor="middle" font-family="Helvetica" font-weight="bold">AirPods Pro 2</text>
+<text x="330" y="41" font-size="9" fill="#9fb0d0" text-anchor="middle" font-family="Helvetica">the thing being watched</text>
+
+<rect x="30" y="92" width="200" height="62" rx="9" fill="#e8eef8" stroke="#1B3A6B" stroke-width="1.5"/>
+<text x="130" y="112" font-size="11" fill="#0f1b35" text-anchor="middle" font-family="Helvetica" font-weight="bold">Mac menu bar app</text>
+<text x="130" y="128" font-size="8.5" fill="#44506a" text-anchor="middle" font-family="Helvetica">listens to Bluetooth broadcasts</text>
+<text x="130" y="142" font-size="8.5" fill="#44506a" text-anchor="middle" font-family="Helvetica">sees: in ear / out / in case</text>
+
+<rect x="430" y="92" width="200" height="62" rx="9" fill="#e8eef8" stroke="#1B3A6B" stroke-width="1.5"/>
+<text x="530" y="112" font-size="11" fill="#0f1b35" text-anchor="middle" font-family="Helvetica" font-weight="bold">iPhone app</text>
+<text x="530" y="128" font-size="8.5" fill="#44506a" text-anchor="middle" font-family="Helvetica">feels head motion from the buds</text>
+<text x="530" y="142" font-size="8.5" fill="#44506a" text-anchor="middle" font-family="Helvetica">sees: in ear / don't know</text>
+
+<line x1="286" y1="52" x2="160" y2="88" stroke="#64708a" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="374" y1="52" x2="500" y2="88" stroke="#64708a" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="178" y="76" font-size="8" fill="#64708a" font-family="Helvetica">radio</text>
+<text x="462" y="76" font-size="8" fill="#64708a" font-family="Helvetica">motion</text>
+
+<rect x="190" y="192" width="280" height="68" rx="9" fill="#1B3A6B"/>
+<text x="330" y="213" font-size="11.5" fill="#fff" text-anchor="middle" font-family="Helvetica" font-weight="bold">Supabase (the referee)</text>
+<text x="330" y="229" font-size="8.5" fill="#b9c9e6" text-anchor="middle" font-family="Helvetica">picks the better claim, keeps the sessions</text>
+<text x="330" y="246" font-size="8.5" fill="#b9c9e6" text-anchor="middle" font-family="Helvetica">this is the only place totals are decided</text>
+
+<line x1="130" y1="156" x2="240" y2="188" stroke="#64708a" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="530" y1="156" x2="420" y2="188" stroke="#64708a" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="120" y="180" font-size="8" fill="#64708a" font-family="Helvetica">every change + every 60s</text>
+<text x="432" y="180" font-size="8" fill="#64708a" font-family="Helvetica">every change + every 60s</text>
+
+<rect x="248" y="282" width="164" height="26" rx="7" fill="#e8eef8" stroke="#1B3A6B" stroke-width="1.5"/>
+<text x="330" y="299" font-size="10" fill="#0f1b35" text-anchor="middle" font-family="Helvetica" font-weight="bold">Home Screen widget</text>
+<line x1="330" y1="262" x2="330" y2="278" stroke="#64708a" stroke-width="1.6" marker-end="url(#ar)"/>
+</svg>
+<div class="cap">Figure 1. Both apps are observers. The server is the only thing that decides what is true.</div>
+</div>
+
+<h2>Part 1 &mdash; The two watchers, and why there are two</h2>
+
+<p>The Mac and the iPhone learn about your AirPods in completely different ways, and that difference explains almost every behaviour in the rest of this document.</p>
+
+<h3>The Mac listens to a radio broadcast</h3>
+<p>Your AirPods continuously shout a small packet of information into the air &mdash; this is how your devices know their battery level without being connected. The Mac app simply listens for those packets. Inside each one are bits that say how many buds are in an ear and how many are sitting in the case.</p>
+<p>This is unusually good information. The Mac can tell the difference between "both in your ears", "one in", "out of the case on the desk", and "back in the case" &mdash; because the AirPods literally announce it. It works whether or not the AirPods are connected to the Mac.</p>
+<p><strong>Its weakness:</strong> range and wakefulness. The Mac has to be awake and within a few metres.</p>
+
+<h3>The iPhone feels the buds move</h3>
+<p>The iPhone cannot read those broadcasts (Apple does not allow apps to do it on iOS). Instead it uses a different feature: AirPods contain motion sensors, and iOS will stream that motion to an app. If motion is flowing, the buds are awake and in use.</p>
+<p>We tested what that actually means on your own hardware, and the result was not what we assumed. Taking the buds out of your ears disconnects them from the phone within about a second and a half &mdash; and it does this identically whether they go on a desk, into a pocket, or into the case.</p>
+
+<div class="note"><strong>The consequence, which matters a lot later:</strong> the iPhone can confidently say <em>"they are in your ears"</em>. It cannot distinguish "on the desk" from "in a pocket" from "in the case" &mdash; all three look the same to it. So it only ever reports <code>in_ear</code> or <code>unknown</code>.</div>
+
+<h3>Side by side</h3>
+<table>
+<tr><th style="width:34%">Can it tell&hellip;</th><th style="width:33%">Mac</th><th style="width:33%">iPhone</th></tr>
+<tr><td>Buds are in your ears</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>How many buds (one or two)</td><td>Yes</td><td>No</td></tr>
+<tr><td>Out of the case but not worn</td><td>Yes</td><td>No</td></tr>
+<tr><td>Back in the case</td><td>Yes</td><td>No</td></tr>
+<tr><td>Works when AirPods are connected elsewhere</td><td>Usually</td><td>No</td></tr>
+<tr><td>Works away from home</td><td>No</td><td>Yes</td></tr>
+<tr><td>Works when the device is asleep / app killed</td><td>No</td><td>No</td></tr>
+</table>
+
+<p>Neither is sufficient alone. The Mac is precise but stationary; the phone is portable but vague. Running both and letting the server prefer the better one is the whole point of the design.</p>
+<h2 class="pb">Part 2 &mdash; How a reading becomes a record</h2>
+
+<p>A raw reading is not trustworthy enough to save. Both apps put every observation through the same three-step treatment before it ever reaches the database.</p>
+
+<div class="fig">
+<svg width="660" height="124" viewBox="0 0 660 124" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="b" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+<polygon points="0 0, 9 3.5, 0 7" fill="#64708a"/></marker></defs>
+<rect x="4" y="26" width="128" height="56" rx="8" fill="#eef1f6" stroke="#9aa7bd"/>
+<text x="68" y="48" font-size="10" text-anchor="middle" font-family="Helvetica" font-weight="bold">Raw reading</text>
+<text x="68" y="63" font-size="8" fill="#55607a" text-anchor="middle" font-family="Helvetica">many per second</text>
+<rect x="176" y="26" width="128" height="56" rx="8" fill="#e8eef8" stroke="#1B3A6B"/>
+<text x="240" y="48" font-size="10" text-anchor="middle" font-family="Helvetica" font-weight="bold">Hold 10 seconds</text>
+<text x="240" y="63" font-size="8" fill="#55607a" text-anchor="middle" font-family="Helvetica">ignore flickers</text>
+<rect x="348" y="26" width="128" height="56" rx="8" fill="#e8eef8" stroke="#1B3A6B"/>
+<text x="412" y="48" font-size="10" text-anchor="middle" font-family="Helvetica" font-weight="bold">Send, with an ID</text>
+<text x="412" y="63" font-size="8" fill="#55607a" text-anchor="middle" font-family="Helvetica">safe to retry</text>
+<rect x="520" y="26" width="136" height="56" rx="8" fill="#1B3A6B"/>
+<text x="588" y="48" font-size="10" fill="#fff" text-anchor="middle" font-family="Helvetica" font-weight="bold">Server decides</text>
+<text x="588" y="63" font-size="8" fill="#b9c9e6" text-anchor="middle" font-family="Helvetica">opens/closes sessions</text>
+<line x1="134" y1="54" x2="172" y2="54" stroke="#64708a" stroke-width="1.6" marker-end="url(#b)"/>
+<line x1="306" y1="54" x2="344" y2="54" stroke="#64708a" stroke-width="1.6" marker-end="url(#b)"/>
+<line x1="478" y1="54" x2="516" y2="54" stroke="#64708a" stroke-width="1.6" marker-end="url(#b)"/>
+</svg>
+<div class="cap">Figure 2. The same pipeline runs on both devices.</div>
+</div>
+
+<h3>Step 1: the ten-second hold (debouncing)</h3>
+<p>Radio packets and motion streams are noisy. A bud can appear to drop out for half a second because you turned your head, or a packet goes missing. If every blip were recorded, your day would be a thousand two-second sessions.</p>
+<p>So a new reading must <strong>hold steady for ten seconds</strong> before it counts. Anything shorter is treated as noise and discarded.</p>
+
+<div class="fig">
+<svg width="620" height="150" viewBox="0 0 620 150" xmlns="http://www.w3.org/2000/svg">
+<text x="4" y="26" font-size="9" fill="#55607a" font-family="Helvetica" font-weight="bold">What the sensor says</text>
+<rect x="150" y="14" width="150" height="20" fill="#2f7d4f"/>
+<text x="225" y="28" font-size="8.5" fill="#fff" text-anchor="middle" font-family="Helvetica">in ear</text>
+<rect x="300" y="14" width="16" height="20" fill="#c2683a"/>
+<rect x="316" y="14" width="104" height="20" fill="#2f7d4f"/>
+<text x="368" y="28" font-size="8.5" fill="#fff" text-anchor="middle" font-family="Helvetica">in ear</text>
+<rect x="420" y="14" width="190" height="20" fill="#c2683a"/>
+<text x="515" y="28" font-size="8.5" fill="#fff" text-anchor="middle" font-family="Helvetica">out</text>
+
+<text x="4" y="84" font-size="9" fill="#55607a" font-family="Helvetica" font-weight="bold">What gets recorded</text>
+<rect x="150" y="72" width="330" height="20" fill="#2f7d4f"/>
+<text x="315" y="86" font-size="8.5" fill="#fff" text-anchor="middle" font-family="Helvetica">one unbroken in-ear session</text>
+<rect x="480" y="72" width="130" height="20" fill="#c2683a"/>
+<text x="545" y="86" font-size="8.5" fill="#fff" text-anchor="middle" font-family="Helvetica">out</text>
+
+<line x1="308" y1="36" x2="308" y2="68" stroke="#b03b3b" stroke-width="1.2" stroke-dasharray="3,2"/>
+<text x="314" y="52" font-size="8" fill="#b03b3b" font-family="Helvetica">half-second blip &rarr; ignored, never reported</text>
+<line x1="420" y1="36" x2="480" y2="68" stroke="#55607a" stroke-width="1.2" stroke-dasharray="3,2"/>
+<text x="424" y="112" font-size="8" fill="#55607a" font-family="Helvetica">a real change is confirmed after 10s, and is backdated</text>
+<text x="424" y="124" font-size="8" fill="#55607a" font-family="Helvetica">to when it actually started &mdash; so nothing is lost</text>
+</svg>
+<div class="cap">Figure 3. Short glitches vanish; real changes survive and keep their true start time.</div>
+</div>
+
+<h3>Step 2: the heartbeat, every 60 seconds</h3>
+<p>Each app also sends a routine "still here, still seeing the same thing" message once a minute. This is how the server knows a device is alive. A device that has not checked in for <strong>three minutes</strong> is treated as gone, and stops having a say.</p>
+<p>Heartbeats deliberately carry no event ID and are never saved for later. A heartbeat replayed an hour after the fact would be a claim about the present that was true in the past &mdash; that is, a lie. So if a heartbeat fails to send, it is simply dropped.</p>
+
+<h3>Step 3: the event ID, and why retries are safe</h3>
+<p>Every genuine state change is stamped with a freshly generated unique ID. If the network hiccups and the app sends the same change twice, the server recognises the ID and ignores the duplicate. This is what makes it safe to retry aggressively without inflating your totals.</p>
+
+<h3>What happens when there is no internet</h3>
+<p>Changes are written to a queue file on the device and sent in order when the connection returns.</p>
+<div class="warn"><strong>Known limitation.</strong> If a queued change arrives more than three minutes late, the server files it as history but will <em>not</em> build a session from it. It is deliberate &mdash; retroactively rewriting a timeline from stale claims causes worse errors than a small gap. In practice this means a long offline stretch loses that time rather than mis-recording it. This was observed working as designed during testing.</div>
+
+<h2 class="pb">Part 3 &mdash; What the server does with it all</h2>
+
+<p>Three tables do the work.</p>
+<table>
+<tr><th style="width:24%">Table</th><th>What it holds</th></tr>
+<tr><td><code>ear_events</code></td><td>Raw history. Every state change ever reported, from either device. Append-only; nothing reads it for your totals. It exists so a mistake can be investigated after the fact.</td></tr>
+<tr><td><code>device_presence</code></td><td>One row per device &mdash; exactly two rows, ever. "The Mac currently believes <em>in_ear</em>, since 18:42, last heard from 12 seconds ago." Overwritten constantly.</td></tr>
+<tr><td><code>sessions</code></td><td>The actual answer. "In ear from 10:08 to 11:27." This is what your totals are computed from.</td></tr>
+</table>
+
+<h3>Choosing whose claim counts</h3>
+<p>Every time either device reports anything, the server re-runs a short decision. It looks at both rows in <code>device_presence</code> and picks <strong>exactly one winner</strong>.</p>
+
+<div class="fig">
+<svg width="620" height="236" viewBox="0 0 620 236" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="c" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+<polygon points="0 0, 9 3.5, 0 7" fill="#64708a"/></marker></defs>
+<rect x="150" y="4" width="320" height="34" rx="8" fill="#eef1f6" stroke="#9aa7bd"/>
+<text x="310" y="26" font-size="10" text-anchor="middle" font-family="Helvetica" font-weight="bold">Look at both devices' latest claims</text>
+
+<rect x="150" y="60" width="320" height="34" rx="8" fill="#e8eef8" stroke="#1B3A6B"/>
+<text x="310" y="75" font-size="9.5" text-anchor="middle" font-family="Helvetica" font-weight="bold">1. Throw out anything stale</text>
+<text x="310" y="88" font-size="8" fill="#55607a" text-anchor="middle" font-family="Helvetica">no heartbeat in the last 3 minutes = not listening any more</text>
+
+<rect x="150" y="112" width="320" height="34" rx="8" fill="#e8eef8" stroke="#1B3A6B"/>
+<text x="310" y="127" font-size="9.5" text-anchor="middle" font-family="Helvetica" font-weight="bold">2. Throw out "I don't know"</text>
+<text x="310" y="140" font-size="8" fill="#55607a" text-anchor="middle" font-family="Helvetica">a device admitting ignorance never overrules one that can see</text>
+
+<rect x="150" y="164" width="320" height="34" rx="8" fill="#e8eef8" stroke="#1B3A6B"/>
+<text x="310" y="179" font-size="9.5" text-anchor="middle" font-family="Helvetica" font-weight="bold">3. Of what's left, the Mac wins</text>
+<text x="310" y="192" font-size="8" fill="#55607a" text-anchor="middle" font-family="Helvetica">it can see more, so it is believed first</text>
+
+<rect x="150" y="212" width="320" height="22" rx="7" fill="#1B3A6B"/>
+<text x="310" y="227" font-size="9.5" fill="#fff" text-anchor="middle" font-family="Helvetica" font-weight="bold">One winner &rarr; open, extend or close the sessions</text>
+
+<line x1="310" y1="40" x2="310" y2="56" stroke="#64708a" stroke-width="1.5" marker-end="url(#c)"/>
+<line x1="310" y1="96" x2="310" y2="108" stroke="#64708a" stroke-width="1.5" marker-end="url(#c)"/>
+<line x1="310" y1="148" x2="310" y2="160" stroke="#64708a" stroke-width="1.5" marker-end="url(#c)"/>
+<line x1="310" y1="200" x2="310" y2="208" stroke="#64708a" stroke-width="1.5" marker-end="url(#c)"/>
+<text x="486" y="80" font-size="8" fill="#b03b3b" font-family="Helvetica">Mac asleep? It drops out here.</text>
+<text x="486" y="132" font-size="8" fill="#b03b3b" font-family="Helvetica">Phone can't see? Drops out here.</text>
+</svg>
+<div class="cap">Figure 4. Only one device is ever in charge at a given instant &mdash; which is why nothing double-counts.</div>
+</div>
+
+<div class="note">Because exactly one claim wins, <strong>two devices reporting "in ear" at the same time produce one session, not two.</strong> They are not adding their time together; they are taking turns being the source of truth for a single timeline.</div>
+
+<h3>Two kinds of session</h3>
+<p>The server keeps two separate running sessions: <code>in_ear</code> and <code>out_of_case</code>. The second is deliberately a superset &mdash; if the buds are in your ears, they are by definition also out of the case.</p>
+<p><strong>This is why your out-of-case total is always larger than your in-ear total.</strong> It is not a bug or a double count; they measure two nested things. Out-of-case is "they were out and available", in-ear is "you were actually wearing them".</p>
+
+<h3>What "estimated" means</h3>
+<p>If evidence stops arriving for more than three minutes and then resumes, the server keeps the session going but marks it <code>estimated</code>. It is the system saying: <em>"I bridged a gap here. I believe this time counts, but nobody was actually watching."</em> The widget marks that portion subtly, and it is reported separately as <code>estimated_in_ear_seconds</code>.</p>
+
+<h3>The two timers that stop runaway sessions</h3>
+<table>
+<tr><th style="width:18%">Rule</th><th>What it does</th></tr>
+<tr><td><strong>3 minutes</strong></td><td>A device that has not checked in within three minutes loses its vote. If neither device is live, open sessions stop accruing time &mdash; they freeze rather than keep counting.</td></tr>
+<tr><td><strong>3 hours</strong></td><td>A scheduled job closes any session with no evidence for three hours, backdating the end to the last real evidence and flagging it estimated. This is the backstop against an in-ear session running all night.</td></tr>
+</table>
+<h2 class="pb">Part 4 &mdash; How the two devices stay in sync</h2>
+
+<p>This is worth being precise about, because "real-time sync" can mean several different things and only some of them apply here.</p>
+
+<p><strong>The devices never talk to each other.</strong> There is no direct link between your Mac and your iPhone. They have no idea the other exists. Everything they share, they share through the database &mdash; which is what makes it work even when one is off, asleep, or in another country.</p>
+
+<table>
+<tr><th style="width:26%">Path</th><th style="width:20%">How fast</th><th>What actually happens</th></tr>
+<tr><td>Device &rarr; server</td><td>Immediate, plus every 60s</td><td>A confirmed state change is sent the moment the 10-second hold passes. The heartbeat fills the gaps.</td></tr>
+<tr><td>Server arbitration</td><td>Instant</td><td>Recomputed inside the same database call that received the report. There is no delay or background job.</td></tr>
+<tr><td>Server &rarr; iPhone app</td><td>Live subscription</td><td>The phone subscribes to changes on <code>device_presence</code>. When the Mac reports something, the phone is pushed a notification within a second or so.</td></tr>
+<tr><td>Server &rarr; widget</td><td>Every 15 min, plus nudges</td><td>See below &mdash; this is the one that is genuinely not instant.</td></tr>
+</table>
+
+<h3>Why the widget is the slow part</h3>
+<p>iOS does not let a widget decide when to refresh. It budgets a limited number of refreshes per day and spends them as it sees fit. So the widget asks for a refresh every 15 minutes, and the iPhone app additionally nudges it whenever something changes.</p>
+<p>There is one clever exception. When you <em>are</em> wearing the buds, the widget does not display a number at all &mdash; it displays a <strong>running timer</strong> that iOS ticks by itself, with no refresh needed. So the live count is genuinely live, even though the underlying data is up to 15 minutes old. Once you take them out, it falls back to a static total and says when the tracker was last seen.</p>
+
+<div class="note">Practical upshot: while the buds are in, the widget is accurate to the second. After you take them out, it may lag by up to 15 minutes before it stops. Opening the app forces an immediate refresh.</div>
+
+<h3>Why the widget has its own password</h3>
+<p>A widget on iOS is technically a separate little program from the app. Normally it would share the app's login through a shared keychain, but that requires a paid Apple developer account, which this project does not have. So the widget carries its own long-lived read-only token, baked in at build time, and calls a dedicated read-only database function with it. It cannot write anything, only read today's totals.</p>
+
+<h2 class="pb">Part 5 &mdash; What happens in real situations</h2>
+
+<p>This is the part worth reading twice. Each scenario traces what each device sees, what the server decides, and what ends up in your totals.</p>
+
+<h3>Scenario A &mdash; An ordinary hour at your desk</h3>
+<p>Buds in, connected to the Mac, you are working.</p>
+<ul>
+<li><strong>Mac:</strong> hears broadcasts saying two buds in ears. Reports <code>in_ear</code>, heartbeats every minute.</li>
+<li><strong>iPhone:</strong> no AirPods audio, no motion. Reports <code>unknown</code> &mdash; honestly admitting it cannot see.</li>
+<li><strong>Server:</strong> discards the phone's "don't know", takes the Mac. One in-ear session runs.</li>
+</ul>
+<p><strong>Result: accurate to the second.</strong> This is the system at its best.</p>
+
+<h3>Scenario B &mdash; YouTube on the Mac, then a call arrives on your iPhone</h3>
+<p>This is the handover case, and it is the one most likely to go wrong in a naive design. Here is what actually happens.</p>
+
+<div class="fig">
+<svg width="650" height="226" viewBox="0 0 650 226" xmlns="http://www.w3.org/2000/svg">
+<text x="4" y="14" font-size="8.5" fill="#55607a" font-family="Helvetica">watching YouTube on Mac</text>
+<text x="250" y="14" font-size="8.5" fill="#b03b3b" font-family="Helvetica">call rings &mdash; AirPods jump to the phone</text>
+<text x="520" y="14" font-size="8.5" fill="#55607a" font-family="Helvetica">call ends</text>
+<line x1="246" y1="18" x2="246" y2="200" stroke="#b03b3b" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="516" y1="18" x2="516" y2="200" stroke="#9aa7bd" stroke-width="1" stroke-dasharray="3,3"/>
+
+<text x="4" y="46" font-size="9" font-family="Helvetica" font-weight="bold">Mac says</text>
+<rect x="96" y="34" width="150" height="20" fill="#2f7d4f"/>
+<text x="171" y="48" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">in ear</text>
+<rect x="246" y="34" width="270" height="20" fill="#5b8f6f"/>
+<text x="381" y="48" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">still in ear (it can still hear the broadcast)</text>
+<rect x="516" y="34" width="130" height="20" fill="#2f7d4f"/>
+<text x="581" y="48" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">in ear</text>
+
+<text x="4" y="86" font-size="9" font-family="Helvetica" font-weight="bold">iPhone says</text>
+<rect x="96" y="74" width="150" height="20" fill="#9aa7bd"/>
+<text x="171" y="88" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">don't know</text>
+<rect x="246" y="74" width="24" height="20" fill="#d7c08a"/>
+<rect x="270" y="74" width="246" height="20" fill="#2f7d4f"/>
+<text x="393" y="88" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">in ear</text>
+<rect x="516" y="74" width="130" height="20" fill="#9aa7bd"/>
+<text x="581" y="88" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">don't know</text>
+<text x="258" y="108" font-size="7.5" fill="#8a7430" font-family="Helvetica">10s hold</text>
+
+<text x="4" y="134" font-size="9" font-family="Helvetica" font-weight="bold">Server uses</text>
+<rect x="96" y="122" width="550" height="20" fill="#1B3A6B"/>
+<text x="371" y="136" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">the Mac throughout &mdash; it outranks the phone, and it never lost sight of them</text>
+
+<text x="4" y="174" font-size="9" font-family="Helvetica" font-weight="bold">Recorded</text>
+<rect x="96" y="162" width="550" height="20" fill="#2f7d4f"/>
+<text x="371" y="176" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">ONE unbroken in-ear session. No gap, no double count, nothing marked estimated.</text>
+<text x="96" y="204" font-size="8" fill="#55607a" font-family="Helvetica">Even if the Mac HAD lost the signal, the phone's "in ear" would have taken over seamlessly &mdash; that is exactly what the "don't know never wins" rule is for.</text>
+</svg>
+<div class="cap">Figure 5. A handover mid-session. The session does not notice.</div>
+</div>
+
+<p><strong>Why nothing breaks:</strong> you never stopped wearing them, so the truth never changed. Both devices happened to agree, and the server was only ever going to count one of them. Your in-ear total gains exactly the real elapsed minutes.</p>
+
+<h3>Scenario C &mdash; Connected to the Mac, then you switch to an Instagram reel on your phone</h3>
+<p>Mechanically this is identical to Scenario B: the audio route moves to the phone, the phone starts feeling motion, and after ten seconds it reports <code>in_ear</code>. The Mac keeps seeing the broadcast. One continuous session, correctly recorded.</p>
+<p>But there is a second question hiding in this scenario, and it is about the reel's audio rather than the tracking.</p>
+
+<div class="unver"><strong>Not yet verified.</strong> To stay alive in the background, the iPhone app plays a completely silent sound on a loop. It is configured to mix with other audio and runs at zero volume, which is the standard arrangement for exactly this purpose &mdash; but <em>"designed not to interrupt"</em> and <em>"confirmed not to interrupt"</em> are different claims, and only the first is true today. If a reel or a YouTube video ever ducks, stutters or stops while the app is running, that is the cause, and it needs revisiting. This is the single most important thing left to test.</div>
+
+<h3>Scenario D &mdash; You leave the house with the buds in</h3>
+<ul>
+<li>The Mac falls out of range. Its broadcasts stop arriving; after 60 seconds of silence it reports <code>unknown</code>, and three minutes after its last heartbeat it loses its vote entirely.</li>
+<li>The iPhone takes over, provided the AirPods are connected to it.</li>
+</ul>
+<p><strong>Result:</strong> tracking continues, with one caveat &mdash; if the AirPods were connected to the Mac and never switched to the phone, the phone sees nothing and the session freezes. Playing anything on your phone switches them over and resumes tracking.</p>
+
+<h3>Scenario E &mdash; You take the buds out while away from the Mac</h3>
+<p>This is the weakest point in the whole system and you should know about it.</p>
+
+<div class="fig">
+<svg width="650" height="206" viewBox="0 0 650 206" xmlns="http://www.w3.org/2000/svg">
+<text x="96" y="14" font-size="8.5" fill="#55607a" font-family="Helvetica">wearing them on the train</text>
+<text x="300" y="14" font-size="8.5" fill="#b03b3b" font-family="Helvetica">you pocket them for 20 minutes</text>
+<text x="520" y="14" font-size="8.5" fill="#55607a" font-family="Helvetica">back in</text>
+<line x1="296" y1="18" x2="296" y2="180" stroke="#b03b3b" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="516" y1="18" x2="516" y2="180" stroke="#b03b3b" stroke-width="1" stroke-dasharray="3,3"/>
+
+<text x="4" y="46" font-size="9" font-family="Helvetica" font-weight="bold">Truth</text>
+<rect x="96" y="34" width="200" height="20" fill="#2f7d4f"/>
+<text x="196" y="48" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">worn</text>
+<rect x="296" y="34" width="220" height="20" fill="#c2683a"/>
+<text x="406" y="48" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">NOT worn</text>
+<rect x="516" y="34" width="130" height="20" fill="#2f7d4f"/>
+<text x="581" y="48" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">worn</text>
+
+<text x="4" y="86" font-size="9" font-family="Helvetica" font-weight="bold">iPhone says</text>
+<rect x="96" y="74" width="200" height="20" fill="#2f7d4f"/>
+<text x="196" y="88" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">in ear</text>
+<rect x="296" y="74" width="220" height="20" fill="#9aa7bd"/>
+<text x="406" y="88" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">don't know (it cannot say "not worn")</text>
+<rect x="516" y="74" width="130" height="20" fill="#2f7d4f"/>
+<text x="581" y="88" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">in ear</text>
+
+<text x="4" y="126" font-size="9" font-family="Helvetica" font-weight="bold">Recorded</text>
+<rect x="96" y="114" width="550" height="20" fill="#8a6a3a"/>
+<text x="371" y="128" font-size="8" fill="#fff" text-anchor="middle" font-family="Helvetica">ONE session spanning the whole period &mdash; the 20 minutes gets counted, flagged "estimated"</text>
+<text x="96" y="156" font-size="8" fill="#b03b3b" font-family="Helvetica" font-weight="bold">The session never closes, because nothing ever said "they came out".</text>
+<text x="96" y="170" font-size="8" fill="#55607a" font-family="Helvetica">It stops accruing while silent, then catches up retroactively when evidence returns.</text>
+<text x="96" y="192" font-size="8" fill="#2f7d4f" font-family="Helvetica">At home the Mac sees them leave your ears and closes the session properly &mdash; this only affects time away from the Mac.</text>
+</svg>
+<div class="cap">Figure 6. Away from the Mac, gaps get bridged rather than cut out.</div>
+</div>
+
+<p><strong>Why it behaves this way:</strong> closing a session requires someone to positively say "they are not in your ears". The Mac can say that. The phone cannot &mdash; we measured this directly, and a desk, a pocket and the case are indistinguishable to it. Faced with silence, the server chooses to bridge and label rather than guess, on the grounds that a visibly-flagged estimate is more useful than a silent deletion.</p>
+<p><strong>What to do about it:</strong> check <code>estimated</code> time before trusting a day you spent away from home. If the estimated portion is large, the real in-ear figure is lower than the headline. The three-hour backstop prevents this running overnight.</p>
+
+<h3>Scenario F &mdash; The Mac goes to sleep with the buds in your ears</h3>
+<p>Same shape as Scenario E. The Mac stops reporting; if the phone can see the buds it takes over cleanly. If neither can, the session freezes at the last real evidence and the three-hour job eventually closes it, backdated and flagged. You lose the unwatched time rather than inventing it.</p>
+
+<h3>Scenario G &mdash; Both buds back in the case</h3>
+<p>With the Mac watching, this is clean: it sees both buds charging, reports <code>in_case</code>, and both the in-ear and out-of-case sessions close at the right moment. Roughly a minute after the case shuts, the Mac stops hearing anything at all and reports <code>unknown</code> &mdash; but by then the closing report has already landed, so the sessions end correctly. This was verified across a full night: the evening session closed properly and nothing accrued until the next morning.</p>
+<h2 class="pb">Part 6 &mdash; Edge cases and known limits, in one place</h2>
+
+<table>
+<tr><th style="width:30%">Situation</th><th style="width:36%">What happens</th><th>Is that right?</th></tr>
+<tr><td>Both devices report "in ear"</td><td>One session. The Mac is used; the phone is ignored.</td><td>Correct. No double counting is possible by design.</td></tr>
+<tr><td>Out-of-case total exceeds in-ear total</td><td>Always, by definition.</td><td>Correct. Out-of-case includes all in-ear time.</td></tr>
+<tr><td>Buds in hand while you fiddle with them</td><td>May briefly read as "in ear" &mdash; fingers over the sensors fool the ear detection.</td><td>Known, accepted. Lasts seconds, and the 10-second hold usually swallows it.</td></tr>
+<tr><td>One bud in, one out</td><td>The Mac records it accurately. The phone just says "in ear".</td><td>Fine &mdash; the totals track wearing time, not bud count.</td></tr>
+<tr><td>Buds out, pocketed, away from the Mac</td><td>Gap is bridged and flagged <code>estimated</code>.</td><td><strong>Over-counts.</strong> See Scenario E.</td></tr>
+<tr><td>Everything off overnight with a session open</td><td>Frozen at last evidence; closed after 3 hours, backdated.</td><td>Correct. Verified over a real night.</td></tr>
+<tr><td>No internet</td><td>Queued and sent later; anything over 3 minutes late becomes history only.</td><td>Deliberate. Loses time rather than mis-recording it.</td></tr>
+<tr><td>AirPods connected to Mac, you use the phone's speaker</td><td>Phone says "don't know"; Mac keeps reporting.</td><td>Correct.</td></tr>
+<tr><td>iPhone app swiped away / killed</td><td>It stops reporting entirely. Heartbeats cease, and after 3 minutes it loses its vote.</td><td>Expected. It cannot restart itself; reopen it.</td></tr>
+<tr><td>iPhone build expires</td><td>Stops launching after 7 days.</td><td>Unavoidable on a free Apple ID. Rebuild weekly.</td></tr>
+<tr><td>Silent keep-alive vs. your music</td><td>Should mix silently and interrupt nothing.</td><td><strong>Unverified.</strong> The outstanding test.</td></tr>
+<tr><td>Background survival on iPhone</td><td>Observed holding for several minutes.</td><td><strong>Not proven over hours.</strong> If totals look short away from home, suspect this.</td></tr>
+</table>
+
+<h2>Part 7 &mdash; How to tell whether it is actually working</h2>
+
+<h3>The thirty-second check</h3>
+<ol>
+<li>Put the buds in. Within about 15 seconds the Mac's menu bar total should gain a dot.</li>
+<li>Open the iPhone app. Under "This phone" it should say what it currently sees.</li>
+<li>Take the buds out and case them. Within about 15 seconds the dot should disappear and the total should stop climbing.</li>
+</ol>
+
+<h3>Reading the iPhone app's status rows</h3>
+<table class="kv">
+<tr><td>Sees</td><td>What this phone believes right now, before the 10-second hold.</td></tr>
+<tr><td>Reporting</td><td>What it has actually told the server. Lags "Sees" by up to 10 seconds &mdash; that is the debounce working, not a fault.</td></tr>
+<tr><td>Motion</td><td>Whether the buds are streaming movement. This is the phone's entire basis for "in ear".</td></tr>
+<tr><td>AirPods route</td><td>Whether audio is currently going to the AirPods from this phone.</td></tr>
+<tr><td>Keep-alive</td><td>Whether the silent background sound is playing. If this says stopped, the app will die in the background.</td></tr>
+<tr><td>Queued</td><td>Unsent reports. Non-zero means it has been offline.</td></tr>
+<tr><td>Tracker live</td><td>Whether <em>any</em> device has checked in within 3 minutes.</td></tr>
+</table>
+
+<h3>Signs something is genuinely wrong</h3>
+<ul>
+<li><strong>In-ear time accruing while the buds are in the case.</strong> Should be impossible with the Mac awake.</li>
+<li><strong>A single session many hours long.</strong> The 3-hour job should prevent this.</li>
+<li><strong>Totals frozen while you are wearing them</strong> and the widget says "paused" &mdash; means neither device is reporting. Check the iPhone app is still open.</li>
+<li><strong>Estimated time close to your whole total</strong> &mdash; the figure is largely inferred, not observed.</li>
+</ul>
+
+<h2>Part 8 &mdash; Why some of the technical choices were made</h2>
+
+<table>
+<tr><th style="width:26%">Choice</th><th>Reason</th></tr>
+<tr><td>Server decides, not the devices</td><td>Two independent observers will disagree. Somebody has to arbitrate, and it has to be the one place that sees both.</td></tr>
+<tr><td>10-second hold</td><td>Long enough to kill sensor noise, short enough that it barely affects totals &mdash; and changes are backdated to their real start, so nothing is lost.</td></tr>
+<tr><td>60-second heartbeat vs. 3-minute staleness</td><td>Three missed heartbeats before a device is written off. Tolerates a brief network blip without declaring the device dead.</td></tr>
+<tr><td>Unique ID per change</td><td>Makes retrying safe. Without it, a flaky connection would inflate your totals.</td></tr>
+<tr><td>Heartbeats never queued</td><td>A heartbeat is a claim about <em>now</em>. Replaying it later asserts something false.</td></tr>
+<tr><td>Widget talks to the database directly</td><td>A free Apple ID gives no reliable way for a widget to share the app's login, so it carries its own read-only token.</td></tr>
+<tr><td>Widget avoids the big database library</td><td>Widgets run under a hard memory cap and get killed if they exceed it. It makes one plain web request instead.</td></tr>
+<tr><td>Widget shows a timer, not a number</td><td>iOS ticks a timer for free. A number would need a refresh, and iOS rations those.</td></tr>
+<tr><td>Silent looping audio on iPhone</td><td>The only reliable way to keep an app running in the background long enough to watch motion. Mixed and silent so it should not disturb anything.</td></tr>
+<tr><td>Phone never claims <code>in_case</code></td><td>We measured that it genuinely cannot tell. Claiming it would be a guess dressed as an observation.</td></tr>
+</table>
+
+<h2>Where things live</h2>
+<table class="kv">
+<tr><td>Mac tracking brain</td><td><code>Apps/InEarTimeMac/TrackerEngine.swift</code></td></tr>
+<tr><td>Mac Bluetooth listener</td><td><code>Apps/InEarTimeMac/BluetoothScanner.swift</code></td></tr>
+<tr><td>iPhone state mapping</td><td><code>Apps/InEarTimeiOS/EarMonitor.swift</code></td></tr>
+<tr><td>iPhone tracking brain</td><td><code>Apps/InEarTimeiOS/PhoneTrackerEngine.swift</code></td></tr>
+<tr><td>Shared models and parser</td><td><code>Packages/EarCore/</code></td></tr>
+<tr><td>Widget</td><td><code>Apps/InEarTimeWidget/</code></td></tr>
+<tr><td>All server logic</td><td><code>supabase/migrations/…002_merge_logic.sql</code></td></tr>
+<tr><td>Evidence for the iPhone rules</td><td><code>docs/PHASE4_FINDINGS.md</code></td></tr>
+</table>
+
+<h2>Honest status, as of 20 December 2026</h2>
+<p><strong>Verified on the real hardware:</strong> the Mac's reading of the Bluetooth broadcast, against a ten-minute wearing test and a full night; the session arithmetic, which matched to the second; the iPhone's motion behaviour, across two long measured runs with the Mac as independent proof; the widget's database call, returning today's real totals.</p>
+<p><strong>Not yet verified:</strong> whether the silent keep-alive disturbs YouTube or reels; whether the iPhone app survives in the background for hours rather than minutes; and in-ear time actually accruing from the phone during a real session away from the Mac. Until that last one is done, every session on record has come from the Mac.</p>
+
+</body></html>
