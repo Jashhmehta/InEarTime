@@ -1,11 +1,19 @@
 #!/usr/bin/env swift
 //
-// Renders the app icon: two AirPods buds, white, on an indigo gradient with a
-// faint timer ring behind them. Generated from code rather than checked in as
-// an opaque PNG, so it can be tweaked and re-rendered.
+// Renders the app icon: Apple's own AirPods Pro glyph, shaded, on a navy
+// gradient. Generated from code so it can be re-rendered after a tweak.
 //
 //   swift scripts/make_app_icon.swift <output.png>
 //
+// Why the system symbol rather than a hand-drawn shape: three attempts at
+// hand-tuned Bezier curves produced buds with the ear tip sitting on top like
+// a helmet and stems like lollipop sticks. The SF Symbol has the proportions
+// right because Apple drew it. Note that Apple's SF Symbols licence does not
+// permit using their symbols in app icons for shipped software; this app is
+// personal and never goes near the App Store, so it is fine here, but it
+// would need replacing with original artwork before any public release.
+//
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -23,67 +31,79 @@ guard let ctx = CGContext(data: nil, width: side, height: side,
     fatalError("could not make the bitmap context")
 }
 
-// Core Graphics puts the origin at the bottom left; flip so the maths below
-// reads top-down like every other coordinate system in the project.
-ctx.translateBy(x: 0, y: CGFloat(side))
-ctx.scaleBy(x: 1, y: -1)
-
 func rgb(_ r: Int, _ g: Int, _ b: Int, _ a: CGFloat = 1) -> CGColor {
     CGColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: a)
 }
 
-// --- background: a diagonal indigo gradient, no transparency (iOS masks the
-// --- corners itself, so the artwork must be full-bleed and square).
-let gradient = CGGradient(colorsSpace: space,
-                          colors: [rgb(108, 124, 255), rgb(58, 54, 170), rgb(32, 30, 92)] as CFArray,
-                          locations: [0, 0.55, 1])!
-ctx.drawLinearGradient(gradient,
-                       start: CGPoint(x: 0, y: 0),
-                       end: CGPoint(x: CGFloat(side), y: CGFloat(side)),
-                       options: [])
-
-// --- a faint timer ring, echoing the battery rings in iOS's own AirPods UI.
-// Kept low contrast so it reads as texture, not clutter, at 40 points.
-ctx.setLineWidth(34)
-ctx.setLineCap(.round)
-ctx.setStrokeColor(rgb(255, 255, 255, 0.16))
-ctx.addArc(center: CGPoint(x: 512, y: 512), radius: 372,
-           startAngle: -.pi / 2, endAngle: .pi * 1.18, clockwise: false)
-ctx.strokePath()
-
-// --- the buds. One head (an ellipse) plus one stem (a rounded bar), drawn
-// --- twice and mirrored. They overlap, which is what joins them.
-// Each bud is one path, not several fills. Filling the head and the stem
-// separately made the shadow draw around each piece, leaving a visible seam
-// inside the silhouette. Built as a single path, the shadow follows only the
-// outline. The tilt is what stops a bud reading as a balloon on a stick.
-func budPath(centreX: CGFloat, tilt: CGFloat) -> CGPath {
-    let path = CGMutablePath()
-    let headW: CGFloat = 222, headH: CGFloat = 232
-    let headTop: CGFloat = 292
-    let stemW: CGFloat = 92
-
-    let rotate = CGAffineTransform(translationX: centreX, y: 408)
-        .rotated(by: tilt * .pi / 180)
-        .translatedBy(x: -centreX, y: -408)
-
-    path.addEllipse(in: CGRect(x: centreX - headW / 2, y: headTop,
-                               width: headW, height: headH),
-                    transform: rotate)
-    let stem = CGRect(x: centreX - stemW / 2, y: headTop + headH - 110,
-                      width: stemW, height: 310)
-    path.addRoundedRect(in: stem, cornerWidth: stemW / 2, cornerHeight: stemW / 2,
-                        transform: rotate)
-    return path
+func gradient(_ colors: [CGColor], _ stops: [CGFloat]) -> CGGradient {
+    CGGradient(colorsSpace: space, colors: colors as CFArray, locations: stops)!
 }
 
-ctx.setShadow(offset: CGSize(width: 0, height: 12), blur: 30, color: rgb(0, 0, 0, 0.30))
-ctx.setFillColor(rgb(255, 255, 255))
-let buds = CGMutablePath()
-buds.addPath(budPath(centreX: 512 - 150, tilt: -11))
-buds.addPath(budPath(centreX: 512 + 150, tilt: 11))
-ctx.addPath(buds)
-ctx.fillPath()
+// ---------------------------------------------------------------- backdrop
+// Navy, lit from the top left the way Apple's own icons are.
+ctx.drawLinearGradient(
+    gradient([rgb(34, 64, 122), rgb(18, 38, 82), rgb(8, 16, 38)], [0, 0.5, 1]),
+    start: CGPoint(x: 0, y: CGFloat(side)), end: CGPoint(x: CGFloat(side), y: 0),
+    options: [])
+
+// A soft bloom so the buds do not sit on a dead flat field.
+ctx.drawRadialGradient(
+    gradient([rgb(92, 132, 212, 0.45), rgb(92, 132, 212, 0)], [0, 1]),
+    startCenter: CGPoint(x: 460, y: 600), startRadius: 0,
+    endCenter: CGPoint(x: 460, y: 600), endRadius: 580,
+    options: [])
+
+// ------------------------------------------------------------------ symbol
+let config = NSImage.SymbolConfiguration(pointSize: 512, weight: .regular)
+guard let base = NSImage(systemSymbolName: "airpods.pro", accessibilityDescription: nil)?
+        .withSymbolConfiguration(config) else {
+    fatalError("the airpods.pro symbol is not available on this machine")
+}
+
+// Tinted white up front: a shadow applies to the image as drawn, so the glyph
+// has to already be the colour we want before it goes down.
+let white = NSImage(size: base.size, flipped: false) { rect in
+    base.draw(in: rect)
+    NSColor.white.set()
+    rect.fill(using: .sourceAtop)
+    return true
+}
+var proposed = CGRect(origin: .zero, size: white.size)
+guard let glyph = white.cgImage(forProposedRect: &proposed, context: nil, hints: nil) else {
+    fatalError("could not rasterise the symbol")
+}
+
+// Fit it to a generous share of the canvas, sitting a little above centre,
+// which is where the eye expects the subject of an icon to be.
+let aspect = CGFloat(glyph.width) / CGFloat(glyph.height)
+let targetW: CGFloat = 690
+let rect = CGRect(x: (CGFloat(side) - targetW) / 2,
+                  y: 0, width: targetW, height: targetW / aspect)
+    .offsetBy(dx: 0, dy: (CGFloat(side) - targetW / aspect) / 2 - 6)
+
+ctx.setShadow(offset: CGSize(width: 0, height: -20), blur: 40, color: rgb(2, 7, 20, 0.62))
+ctx.draw(glyph, in: rect)
+ctx.setShadow(offset: .zero, blur: 0, color: nil)
+
+// Shading pass: a cool grey settling toward the bottom gives the flat glyph
+// some volume without turning it into a different shape.
+ctx.saveGState()
+ctx.clip(to: rect, mask: glyph)
+ctx.drawLinearGradient(
+    gradient([rgb(255, 255, 255, 0), rgb(214, 220, 234, 0.55), rgb(170, 180, 203, 0.85)],
+             [0.30, 0.72, 1]),
+    start: CGPoint(x: rect.midX, y: rect.maxY),
+    end: CGPoint(x: rect.midX, y: rect.minY),
+    options: [])
+// and a highlight along the top left edge, matching the backdrop's light
+ctx.drawRadialGradient(
+    gradient([rgb(255, 255, 255, 0.75), rgb(255, 255, 255, 0)], [0, 1]),
+    startCenter: CGPoint(x: rect.minX + rect.width * 0.3, y: rect.maxY - rect.height * 0.18),
+    startRadius: 10,
+    endCenter: CGPoint(x: rect.minX + rect.width * 0.3, y: rect.maxY - rect.height * 0.18),
+    endRadius: rect.width * 0.46,
+    options: [])
+ctx.restoreGState()
 
 guard let image = ctx.makeImage(),
       let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.png.identifier as CFString, 1, nil) else {
