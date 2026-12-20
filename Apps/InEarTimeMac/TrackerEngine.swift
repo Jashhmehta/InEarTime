@@ -46,6 +46,14 @@ final class TrackerEngine {
     /// CLAUDE.md: heartbeat every 60 s while running.
     private let heartbeatInterval: TimeInterval = 60
 
+    /// Logs the raw bud counts once a second, which is what makes the Mac
+    /// usable as ground truth against the iPhone's motion log. The server only
+    /// ever sees debounced changes plus 60 s heartbeats, far too coarse to
+    /// align the two. Set to false to quieten it.
+    private let verboseAdvertLogging = true
+    private var advertsSinceLastLog = 0
+    private var lastAdvertLogAt: Date?
+
     init(service: EarService) {
         self.service = service
         self.queue = OfflineQueue(fileURL: OfflineQueue.defaultFileURL(device: .mac))
@@ -120,6 +128,7 @@ final class TrackerEngine {
         let at = Date.now
         lastAdvertisement = advert
         rawState = advert.state
+        advertsSinceLastLog += 1
         watchdog.sawAdvertisement(at: at)
 
         if let settled = debouncer.observe(advert.state, at: at) {
@@ -129,6 +138,7 @@ final class TrackerEngine {
 
     private func tick() async {
         now = .now
+        logAdvertSnapshot(at: now)
 
         // The final advertisement of a run can arrive before the 10 s hold is
         // up, so the candidate needs re-checking even with nothing new coming in.
@@ -148,6 +158,36 @@ final class TrackerEngine {
         } else if lastHeartbeatAt == nil, isSignedIn {
             await sendHeartbeat()
         }
+    }
+
+    /// One line a second while adverts are arriving, one every five while
+    /// silent. The silence lines matter as much as the rest: they show when
+    /// the Mac genuinely could not see the buds.
+    private func logAdvertSnapshot(at now: Date) {
+        guard verboseAdvertLogging else { return }
+        let heard = advertsSinceLastLog
+        let quiet = heard == 0
+        if let last = lastAdvertLogAt, quiet, now.timeIntervalSince(last) < 5 { return }
+        advertsSinceLastLog = 0
+        lastAdvertLogAt = now
+
+        guard let a = lastAdvertisement, !quiet else {
+            EarLog.adverts.info("no adverts heard")
+            return
+        }
+        // Built on one line: a multi-line literal with trailing backslashes
+        // keeps each line's indentation, which padded the log with spaces.
+        let fields = [
+            "ear=\(a.budsInEar)",
+            "case=\(a.budsInCase)",
+            "raw=\(a.state.rawValue)",
+            "reported=\(reportedState.rawValue)",
+            "rssi=\(a.rssi)",
+            String(format: "status=0x%02X", a.status),
+            String(format: "chg=0x%02X", a.chargingAndCase),
+            "adverts=\(heard)",
+        ].joined(separator: " ")
+        EarLog.adverts.info("\(fields, privacy: .public)")
     }
 
     // MARK: - Talking to the server

@@ -13,4 +13,10 @@ public enum EarLog {
     public static let bluetooth = Logger(subsystem: subsystem, category: "bluetooth")
     public static let auth = Logger(subsystem: subsystem, category: "auth")
     public static let network = Logger(subsystem: subsystem, category: "network")
+
+    /// Raw per-second advertisement readings, for lining the Mac's ground
+    /// truth up against the iPhone's motion log. Its own category so it can be
+    /// filtered out of everything else:
+    ///   log show --predicate 'category == "adverts"' --info --debug
+    public static let adverts = Logger(subsystem: subsystem, category: "adverts")
 }
