@@ -296,18 +296,12 @@ final class TrackerEngine {
     /// so the menu bar ticks instead of jumping every 60 s.
     var displayedInEarSeconds: Int {
         guard let summary else { return 0 }
-        guard summary.isInEar, summary.trackerLive, let since = summaryReceivedAt else {
-            return summary.inEarSeconds
-        }
-        return summary.inEarSeconds + Int(now.timeIntervalSince(since))
+        return summary.displayedInEarSeconds(at: now, receivedAt: summaryReceivedAt)
     }
 
     var displayedOutOfCaseSeconds: Int {
         guard let summary else { return 0 }
-        guard summary.isOutOfCase, summary.trackerLive, let since = summaryReceivedAt else {
-            return summary.outOfCaseSeconds
-        }
-        return summary.outOfCaseSeconds + Int(now.timeIntervalSince(since))
+        return summary.displayedOutOfCaseSeconds(at: now, receivedAt: summaryReceivedAt)
     }
 
     var isInEarNow: Bool { summary?.isInEar == true && summary?.trackerLive == true }

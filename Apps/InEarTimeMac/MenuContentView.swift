@@ -39,19 +39,18 @@ struct MenuContentView: View {
                 }
             }
 
+            if let estimated = engine.summary?.estimatedInEarSeconds, estimated > 0 {
+                Text("\(estimated.asHoursAndMinutes) of that is estimated")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
             HStack(spacing: 6) {
                 Text(engine.displayedOutOfCaseSeconds.asHoursAndMinutes)
                     .font(.callout.monospacedDigit())
                 Text("out of the case")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-
-            // Time the server had to guess, shown quietly rather than hidden.
-            if let estimated = engine.summary?.estimatedInEarSeconds, estimated > 0 {
-                Text("includes \(estimated.asHoursAndMinutes) estimated")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
             }
         }
     }

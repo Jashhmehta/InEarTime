@@ -29,7 +29,9 @@ final class PhoneTrackerEngine {
 
     // MARK: - Internals
 
-    private let service: EarService
+    /// Not private: the weekly history view reads through the same
+    /// signed-in client rather than building a second one.
+    let service: EarService
     private let queue: OfflineQueue
     private var debouncer = StateDebouncer(holdFor: 10)
 
@@ -248,18 +250,12 @@ final class PhoneTrackerEngine {
     /// so the number ticks instead of jumping once a minute.
     var displayedInEarSeconds: Int {
         guard let summary else { return 0 }
-        guard summary.isInEar, summary.trackerLive, let since = summaryReceivedAt else {
-            return summary.inEarSeconds
-        }
-        return summary.inEarSeconds + Int(now.timeIntervalSince(since))
+        return summary.displayedInEarSeconds(at: now, receivedAt: summaryReceivedAt)
     }
 
     var displayedOutOfCaseSeconds: Int {
         guard let summary else { return 0 }
-        guard summary.isOutOfCase, summary.trackerLive, let since = summaryReceivedAt else {
-            return summary.outOfCaseSeconds
-        }
-        return summary.outOfCaseSeconds + Int(now.timeIntervalSince(since))
+        return summary.displayedOutOfCaseSeconds(at: now, receivedAt: summaryReceivedAt)
     }
 
     var isInEarNow: Bool { summary?.isInEar == true && summary?.trackerLive == true }

@@ -57,6 +57,14 @@ struct HomeView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        WeeklyView(service: engine.service)
+                    } label: {
+                        Label("Last 7 days", systemImage: "chart.bar.fill")
+                    }
+                }
+
+                Section {
                     Button("Open motion probe") { showProbe = true }
                     Button("Sign out", role: .destructive) {
                         Task { await engine.signOut() }
