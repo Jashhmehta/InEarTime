@@ -20,6 +20,8 @@ struct DebugView: View {
                 Divider()
                 guidedPanel
                 Divider()
+                stillnessMarks
+                Divider()
                 log
             }
             .navigationTitle("Motion probe")
@@ -168,6 +170,28 @@ struct DebugView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(Color.accentColor.opacity(0.10))
+    }
+
+    // MARK: - Option B marks
+
+    /// Labels a stretch of the log so the stillness numbers for a bud in an
+    /// ear can be compared against the same bud lying untouched on a desk.
+    /// "In hand" is no use here: a hand moves, which is the whole question.
+    private var stillnessMarks: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Stillness test")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button("Mark IN EAR") { probe.mark("STILLNESS: IN EAR") }
+                    .buttonStyle(.bordered)
+                Button("Mark ON DESK") { probe.mark("STILLNESS: ON DESK") }
+                    .buttonStyle(.bordered)
+            }
+            .font(.caption)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
     }
 
     // MARK: - Log

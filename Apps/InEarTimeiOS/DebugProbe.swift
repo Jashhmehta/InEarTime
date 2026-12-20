@@ -55,6 +55,19 @@ final class DebugProbe: NSObject {
     private let motion = CMHeadphoneMotionManager()
     private var started = false
 
+    // MARK: - Option B samples
+    //
+    // Motion streams whether or not a bud is in an ear, so the presence of
+    // data cannot separate in_ear from out_of_case (shown on the real device,
+    // 2026-12-20: both buds in hand streamed at a full 55/s). What might
+    // separate them is how STILL the bud is. A bud lying on a desk is
+    // perfectly still; a bud in an ear never is, because you breathe and your
+    // head drifts. We collect the raw numbers per 5 s window and print them,
+    // so a threshold can be chosen from measurements instead of guessed.
+    private var rotSamples: [Double] = []
+    private var accSamples: [Double] = []
+    private var gravitySamples: [SIMD3<Double>] = []
+
     /// Where the rules in CLAUDE.md expect the interesting moments to be, so
     /// the log is easy to read back against them.
     func start() {
@@ -148,7 +161,13 @@ final class DebugProbe: NSObject {
                     self.log(.motion, "update error: \(error.localizedDescription)")
                     return
                 }
-                guard data != nil else { return }
+                guard let data else { return }
+                let r = data.rotationRate
+                self.rotSamples.append((r.x * r.x + r.y * r.y + r.z * r.z).squareRoot())
+                let a = data.userAcceleration
+                self.accSamples.append((a.x * a.x + a.y * a.y + a.z * a.z).squareRoot())
+                let g = data.gravity
+                self.gravitySamples.append(SIMD3(g.x, g.y, g.z))
                 self.motionUpdateCount += 1
                 self.packetsThisWindow += 1
                 self.lastMotionUpdate = Date()
@@ -182,9 +201,17 @@ final class DebugProbe: NSObject {
         // with one bud in than with two would be the clue we need.
         if now.timeIntervalSince(windowStarted) >= 5 {
             packetsPerSecond = packetsThisWindow / 5
-            if packetsThisWindow > 0 {
+            // The old version logged "flowing" whenever the window held any
+            // packets, so a window straddling a stop printed the tail of the
+            // previous one AFTER "motion STOPPED" and read as a phantom
+            // restart. Only claim flow while the stream is actually live.
+            if packetsThisWindow > 0, motionIsStreaming {
                 log(.motion, "flowing: \(packetsThisWindow) packets in 5s (\(packetsPerSecond)/s), total \(motionUpdateCount)")
+                logStillness()
             }
+            rotSamples.removeAll(keepingCapacity: true)
+            accSamples.removeAll(keepingCapacity: true)
+            gravitySamples.removeAll(keepingCapacity: true)
             packetsThisWindow = 0
             windowStarted = now
         }
@@ -229,7 +256,7 @@ final class DebugProbe: NSObject {
         EarLog.tracker.info("[\(kind.rawValue, privacy: .public)] \(text, privacy: .public)")
     }
 
-    private static func describe(_ status: CMAuthorizationStatus) -> String {
+    nonisolated private static func describe(_ status: CMAuthorizationStatus) -> String {
         switch status {
         case .authorized:    "authorized"
         case .denied:        "denied"
@@ -237,6 +264,41 @@ final class DebugProbe: NSObject {
         case .notDetermined: "not determined"
         @unknown default:    "unknown"
         }
+    }
+
+    /// How far the gravity direction wandered across the window, in degrees.
+    /// This is the most promising of the three: on a desk the bud's gravity
+    /// vector is nailed in place, while in an ear it is nudged constantly.
+    nonisolated private static func gravityWander(_ samples: [SIMD3<Double>]) -> Double {
+        guard samples.count > 1 else { return 0 }
+        var mean = SIMD3<Double>()
+        for v in samples { mean += v }
+        mean /= Double(samples.count)
+        let meanLength = (mean * mean).sum().squareRoot()
+        guard meanLength > 0.0001 else { return 0 }
+        var widest = 0.0
+        for v in samples {
+            let length = (v * v).sum().squareRoot()
+            guard length > 0.0001 else { continue }
+            let cosine = (v * mean).sum() / (length * meanLength)
+            widest = Swift.max(widest, acos(Swift.min(1, Swift.max(-1, cosine))))
+        }
+        return widest * 180 / .pi
+    }
+
+    /// Prints the window's raw stillness numbers. Label the window with the
+    /// IN EAR / ON DESK buttons so the two can be told apart afterwards.
+    private func logStillness() {
+        guard !rotSamples.isEmpty else { return }
+        let rotAvg = rotSamples.reduce(0, +) / Double(rotSamples.count)
+        let rotMax = rotSamples.max() ?? 0
+        let accAvg = accSamples.reduce(0, +) / Double(Swift.max(1, accSamples.count))
+        let accMax = accSamples.max() ?? 0
+        let wander = Self.gravityWander(gravitySamples)
+        let line = String(format:
+            "stillness: rot avg %.4f max %.4f rad/s | acc avg %.4f max %.4f g | gravity wander %.2f deg | n=%d",
+            rotAvg, rotMax, accAvg, accMax, wander, rotSamples.count)
+        log(.motion, line)
     }
 
     private static func describe(_ reason: AVAudioSession.RouteChangeReason?) -> String {

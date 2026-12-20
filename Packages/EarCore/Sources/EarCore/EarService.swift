@@ -47,7 +47,7 @@ public final class EarService: Sendable {
     /// Emits every time the session appears, refreshes or goes away, so the UI
     /// can swap between the sign-in screen and the main view.
     public var authStateChanges: AsyncStream<(event: AuthChangeEvent, session: Session?)> {
-        get async { await client.auth.authStateChanges }
+        get async { client.auth.authStateChanges }
     }
 
     // MARK: - RPCs
