@@ -79,13 +79,26 @@ Parse Apple proximity-pairing advertisements (see `docs/BLE_PROTOCOL.md`). Only 
 
 ### iPhone (headphone motion, covers time away from the Mac)
 Keep the app alive in the background with a silent looping audio player: `AVAudioSession` category `.playback` with option `.mixWithOthers`, `UIBackgroundModes = audio`. It must never interrupt music, reels or YouTube.
+Verified on the real hardware on 20 Dec 2026, with the Mac's BLE log as
+independent ground truth. The mapping below is what the device actually does,
+not what we assumed. See `docs/PHASE4_FINDINGS.md` for the evidence.
+
 - `CMHeadphoneMotionManager`: motion updates streaming means `in_ear`.
-- Motion disconnect while the AirPods audio route is still present means `out_of_case`.
-- AirPods route disappears within 15 s after a motion disconnect means `in_case`.
-- Route disappears while motion was still streaming means `unknown` (switched to another device; do not end the session).
-- No AirPods route and no motion means `unknown`.
+  Packets arrive at roughly 50/s whenever the buds are worn.
+- Motion stopped (no packets for over 1 s) **and** no AirPods route means
+  `unknown`. Taking the buds out disconnects them from the phone within about
+  1.5 s, and it does so identically whether they go on a desk, into a pocket
+  or into the case, so the phone cannot tell those three apart. Do not try to
+  infer `in_case` here: `in_case` and `out_of_case` are the Mac's job.
+- Route still present but motion stopped means `out_of_case`. Kept for
+  completeness, but it was never once observed in testing; the route always
+  vanished together with the motion.
+- Route disappears while motion was still streaming means `unknown` (switched
+  to another device; do not end the session).
+- Known limitation: buds held in the hand can read as `in_ear` for a few
+  seconds, because fingers over the skin sensors fool the ear detection. This
+  self-corrects as soon as they are put down.
 - Same 10 s debounce and 60 s heartbeat as the Mac.
-- **Verify on the device first:** build a debug screen that logs motion connect/disconnect and route changes with timestamps, and confirm with Jash that motion actually stops when a bud leaves the ear. Adjust the mapping to what the device really does.
 - Subscribe to Supabase Realtime on `device_presence`; on any change, call `WidgetCenter.shared.reloadAllTimelines()`.
 
 ### Widget (iOS WidgetKit)
