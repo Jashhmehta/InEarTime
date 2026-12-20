@@ -1,13 +1,57 @@
-import SwiftUI
 import EarCore
+import SwiftUI
 
-/// Phase 4 starts with the debug screen only. The tracker itself is written
-/// once the real behaviour of headphone motion has been confirmed on device.
 @main
 struct InEarTimeiOSApp: App {
+    @State private var model = AppModel()
+
     var body: some Scene {
         WindowGroup {
-            DebugView()
+            switch model.state {
+            case .ready(let engine):
+                if engine.isSignedIn {
+                    HomeView(engine: engine)
+                } else {
+                    PhoneSignInView(engine: engine)
+                }
+            case .misconfigured(let problem):
+                ConfigurationProblemView(problem: problem)
+            }
+        }
+    }
+}
+
+/// Builds the service once. If Secrets.xcconfig was not filled in, the app says
+/// so plainly instead of crashing on launch.
+@MainActor
+@Observable
+final class AppModel {
+    enum State {
+        case ready(PhoneTrackerEngine)
+        case misconfigured(String)
+    }
+
+    let state: State
+
+    init() {
+        do {
+            let engine = PhoneTrackerEngine(service: try EarService())
+            engine.start()
+            state = .ready(engine)
+        } catch {
+            state = .misconfigured(error.localizedDescription)
+        }
+    }
+}
+
+struct ConfigurationProblemView: View {
+    let problem: String
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Not configured", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(problem)
         }
     }
 }

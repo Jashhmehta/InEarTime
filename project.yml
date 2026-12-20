@@ -88,6 +88,9 @@ targets:
         DEVELOPMENT_TEAM: $(DEVELOPMENT_TEAM)
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        # The icon is rendered by scripts/make_app_icon.swift into the asset
+        # catalogue, so it can be re-generated rather than hand-edited.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Apps/InEarTimeiOS/Info.plist
       properties:
